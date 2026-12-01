@@ -110,7 +110,7 @@ describe('Reglas del sistema de inscripciones', () => {
     expect(validacion.ok).toBe(false);
   });
 
-it('11. inscribe una materia valida e incrementa su contador de inscritos', () => {
+  it('11. inscribe una materia valida e incrementa su contador de inscritos', () => {
     const estado = clonarEstado();
     estado.estudiantes.push({
       id: 'est-libre',
@@ -154,5 +154,78 @@ it('11. inscribe una materia valida e incrementa su contador de inscritos', () =
 
     expect(est1Despues.materiasInscritasIds).not.toContain('bd-301');
     expect(bdDespues.inscritosCount).toBe(Math.max(0, inscritosAntes - 1));
+  });
+
+  // --- Pruebas agregadas para cubrir casos límite del PDF ---
+
+  it('13. no reporta choque cuando un bloque termina a las 09:00 y otro empieza a las 09:00', () => {
+    const matA: Materia = {
+      id: 'borde-a',
+      codigo: 'BRD-1',
+      nombre: 'Bloque Hasta Las 9',
+      creditos: 3,
+      prerrequisitos: [],
+      horarios: [{ dia: 'Lunes', inicioMinutos: 480, finMinutos: 540 }], // 08:00 - 09:00
+      cupoMaximo: 20,
+      inscritosCount: 0,
+    };
+
+    const matB: Materia = {
+      id: 'borde-b',
+      codigo: 'BRD-2',
+      nombre: 'Bloque Desde Las 9',
+      creditos: 3,
+      prerrequisitos: [],
+      horarios: [{ dia: 'Lunes', inicioMinutos: 540, finMinutos: 600 }], // 09:00 - 10:00
+      cupoMaximo: 20,
+      inscritosCount: 0,
+    };
+
+    expect(detectarChoquesHorario(matB, [matA])).toEqual([]);
+  });
+
+  it('14. bloquea inscribir una materia ya aprobada o ya inscrita', () => {
+    const estado = clonarEstado();
+    const ana = estado.estudiantes.find((e) => e.id === 'est-1')!;
+
+    const validacionAprobada = validarInscripcionMateria(estado, ana, 'mat-101');
+    expect(validacionAprobada.ok).toBe(false);
+    expect(validacionAprobada.motivos.some((m) => m.includes('aprobaste'))).toBe(true);
+
+    const validacionInscrita = validarInscripcionMateria(estado, ana, 'prg-201');
+    expect(validacionInscrita.ok).toBe(false);
+    expect(validacionInscrita.motivos.some((m) => m.includes('inscrita'))).toBe(true);
+  });
+
+  it('15. bloquea inscribir en una seccion sin cupo disponible', () => {
+    const estado = clonarEstado();
+    const llena: Materia = {
+      id: 'llena-1',
+      codigo: 'CUP-101',
+      nombre: 'Materia Llena',
+      creditos: 3,
+      prerrequisitos: [],
+      horarios: [],
+      cupoMaximo: 15,
+      inscritosCount: 15,
+    };
+    estado.materias.push(llena);
+
+    const estudianteLibre: Estudiante = {
+      id: 'est-cupo',
+      nombre: 'Pedro Ruiz',
+      cedula: 'V-31222333',
+      materiasCursadas: [],
+      materiasInscritasIds: [],
+    };
+
+    const { estado: estadoDespues, resultado } = inscribirMateriaEnEstado(
+      estado,
+      estudianteLibre.id,
+      'llena-1',
+    );
+
+    expect(resultado.ok).toBe(false);
+    expect(estadoDespues.materias.find((m) => m.id === 'llena-1')!.inscritosCount).toBe(15);
   });
 });

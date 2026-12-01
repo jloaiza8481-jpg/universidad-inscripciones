@@ -247,4 +247,143 @@ export function retirarMateriaEnEstado(
     estado: nuevoEstado,
     resultado: { ok: true, motivos: [] },
   };
+} export interface EstadoConfirmacionEstudiante {
+  estudianteId: string;
+  confirmada: boolean;
+}
+
+export function puedeConfirmarInscripcion(
+  creditosInscritos: number,
+  minCreditos: number,
+  maxCreditos: number,
+  yaConfirmada: boolean,
+): ResultadoValidacion {
+  const motivos: string[] = [];
+
+  if (yaConfirmada) {
+    motivos.push('La inscripción ya fue confirmada. Requiere coordinación para modificarla.');
+  }
+
+  const carga = validarCargaCrediticia(creditosInscritos, minCreditos, maxCreditos);
+  if (!carga.ok) {
+    motivos.push(...carga.motivos);
+  }
+
+  return { ok: motivos.length === 0, motivos };
+}
+
+export function puedeModificarInscripcion(
+  confirmada: boolean,
+  esCoordinacion: boolean,
+): ResultadoValidacion {
+  if (confirmada && !esCoordinacion) {
+    return {
+      ok: false,
+      motivos: [
+        'Inscripción confirmada y bloqueada. Solo coordinación puede habilitar cambios.',
+      ],
+    };
+  }
+
+  return { ok: true, motivos: [] };
+} export type CriterioRepeticion = 'ultima' | 'mayorNota';
+
+export function esNotaAprobatoria20(nota: number): boolean {
+  if (Number.isNaN(nota) || nota < 0 || nota > 20) {
+    return false;
+  }
+  return nota >= 10;
+}
+
+export function resolverHistorialParaIndice(
+  estudiante: Estudiante,
+  criterio: CriterioRepeticion = 'ultima',
+): Estudiante['materiasCursadas'] {
+  const porMateria = new Map<string, Estudiante['materiasCursadas'][number]>();
+
+  for (const registro of estudiante.materiasCursadas) {
+    const actual = porMateria.get(registro.materiaId);
+    if (!actual) {
+      porMateria.set(registro.materiaId, registro);
+      continue;
+    }
+
+    if (criterio === 'mayorNota') {
+      if (registro.calificacion > actual.calificacion) {
+        porMateria.set(registro.materiaId, registro);
+      }
+    } else {
+      porMateria.set(registro.materiaId, registro);
+    }
+  }
+
+  return Array.from(porMateria.values());
+} export interface CeldaHorarioSemanal {
+  dia: BloqueHorario['dia'];
+  inicioMinutos: number;
+  finMinutos: number;
+  codigosMaterias: string[];
+}
+
+export function construirFilasHorarioSemanal(
+  materiasInscritas: Materia[],
+  franjas: { inicio: number; fin: number }[] = [
+    { inicio: 480, fin: 540 },
+    { inicio: 540, fin: 600 },
+    { inicio: 600, fin: 660 },
+    { inicio: 660, fin: 720 },
+  ],
+): CeldaHorarioSemanal[][] {
+  const dias: BloqueHorario['dia'][] = [
+    'Lunes',
+    'Martes',
+    'Miercoles',
+    'Jueves',
+    'Viernes',
+  ];
+
+  return franjas.map((franja) =>
+    dias.map((dia) => {
+      const codigosMaterias = materiasInscritas
+        .filter((mat) =>
+          mat.horarios.some(
+            (b) =>
+              b.dia === dia &&
+              b.inicioMinutos < franja.fin &&
+              franja.inicio < b.finMinutos,
+          ),
+        )
+        .map((m) => m.codigo);
+
+      return {
+        dia,
+        inicioMinutos: franja.inicio,
+        finMinutos: franja.fin,
+        codigosMaterias,
+      };
+    }),
+  );
+} export interface ResumenSeccion {
+  codigo: string;
+  nombre: string;
+  semestrePlan: number;
+  profesor: string;
+  ocupacionTexto: string;
+  tieneCupo: boolean;
+}
+
+export function construirResumenSeccion(
+  materia: Materia,
+  semestrePlan = 1,
+  profesor = 'Por asignar',
+): ResumenSeccion {
+  const tieneCupo = materia.inscritosCount < materia.cupoMaximo;
+  return {
+    codigo: materia.codigo,
+    nombre: materia.nombre,
+    semestrePlan,
+    profesor,
+    ocupacionTexto: materia.inscritosCount + '/' + materia.cupoMaximo,
+    tieneCupo,
+  };
 }
